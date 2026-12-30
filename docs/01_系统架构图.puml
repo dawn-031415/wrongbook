@@ -1,0 +1,102 @@
+@startuml
+' 系统架构图 —— F01～F12 完整版
+skinparam defaultFontName "Microsoft YaHei"
+skinparam defaultFontSize 13
+skinparam backgroundColor #FFFFFF
+skinparam handwritten false
+skinparam package {
+    BackgroundColor #F5F9FF
+    BorderColor #1565C0
+    BorderThickness 1
+}
+skinparam component {
+    BackgroundColor #EAF2FB
+    BorderColor #1565C0
+}
+skinparam database {
+    BackgroundColor #E8F5E9
+    BorderColor #2E7D32
+}
+skinparam arrow {
+    Color #1565C0
+    Thickness 1.5
+}
+
+title 错题本与知识点薄弱分析系统 — 系统架构图（F01～F12）
+
+top to bottom direction
+
+package "表现层 UI（PySide6 桌面客户端，9 个标签页）" as L_UI {
+    [main.py\nQMainWindow + QTabWidget\njump_to_question 跨页跳转] as Main
+    [ui/user_window.py\n用户管理] as W_User
+    [ui/subject_window.py\n科目管理] as W_Subject
+    [ui/chapter_window.py\n章节管理] as W_Chapter
+    [ui/knowledge_point_window.py\n知识点管理] as W_Point
+    [ui/wrong_question_window.py\n错题录入 / 日历 / 筛选\n标记复习 / 智能错因] as W_Question
+    [ui/analysis_window.py\n统计分析 / 雷达图 / 曲线] as W_Analysis
+    [ui/review_plan_window.py\n复习计划] as W_Plan
+    [ui/similar_window.py\n相似题推荐] as W_Similar
+    [ui/io_window.py\n导入导出] as W_Io
+}
+
+package "业务逻辑层 Service（算法与文件读写）" as L_SVC {
+    [service/analyzer.py\nF12 关键词规则引擎] as S_Analyzer
+    [service/similarity.py\nF10 Jaccard 相似度] as S_Sim
+    [service/io_service.py\nF11 JSON / Excel 导入导出] as S_Io
+}
+
+package "数据访问层 DAO（只写 SQL，不含界面代码）" as L_DAO {
+    [dao/user_dao.py · subject_dao.py\nchapter_dao.py · knowledge_point_dao.py\nerror_type_dao.py] as D_Base
+    [dao/wrong_question_dao.py\n错题标签事务 / 筛选 / 日历 / mark_review] as D_Question
+    [dao/review_plan_dao.py\nF07 艾宾浩斯计划] as D_Plan
+    [dao/mastery_dao.py\nF08/F09 掌握度公式] as D_Mastery
+}
+
+package "连接与配置层" as L_CONN {
+    [db.py\nget_connection()] as Conn
+    [config.py\nDB_HOST / DB_PORT / DB_USER ...] as Conf
+}
+
+database "openGauss-Lite 5.0.3  (schema: gaussdb)" as L_DB {
+    [基础层：sys_user · subject · error_type\nchapter · knowledge_point\nwrong_question · question_tag\n进阶层：review_record · mastery\nsimilar_question · similar_question_tag\n+ 7 个查询索引] as Tables
+}
+
+Main --> W_User : addTab
+Main --> W_Subject : addTab
+Main --> W_Chapter : addTab
+Main --> W_Point : addTab
+Main --> W_Question : addTab
+Main --> W_Analysis : addTab
+Main --> W_Plan : addTab
+Main --> W_Similar : addTab
+Main --> W_Io : addTab
+
+W_Plan ..> Main : open_question_requested 信号
+W_Similar ..> Main : open_question_requested 信号
+
+W_Question --> S_Analyzer : F12 错因分析
+W_Similar --> S_Sim : F10 推荐
+W_Io --> S_Io : F11 备份恢复
+
+W_Question --> D_Question : 录入 / 筛选 / 复习
+W_Plan --> D_Plan : 计划表
+W_Plan --> D_Question : mark_review
+W_Analysis --> D_Mastery : 掌握度 / 曲线
+S_Sim --> D_Question : 标签读取
+S_Io --> D_Question : 备份恢复
+D_Base --> Conn : get_connection()
+D_Question --> Conn : get_connection()
+D_Plan --> Conn : get_connection()
+D_Mastery --> Conn : get_connection()
+Conf ..> Conn : 提供连接参数
+Conn --> Tables : psycopg2 参数化 SQL\ncommit / rollback / close
+
+note right of L_DAO
+  统一约定：
+  · SQL 全部用 %s 参数绑定
+  · 写操作事务内 commit / rollback
+  · finally 中 conn.close()
+  · 不用 ON CONFLICT，先 SELECT 判断
+end note
+
+@enduml
